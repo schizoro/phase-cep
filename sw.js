@@ -1,6 +1,6 @@
 // PHASE Cep çevrimdışı önbelleği: sayfa dosyaları + sabit sürümlü WebLLM kitaplığı. Model ağırlıklarını WebLLM
 // kendi önbelleğinde tutar (burada dokunulmaz). Sohbet verisi hiçbir yere gönderilmez.
-const CACHE = "phase-cep-1.2.0";
+const CACHE = "phase-cep-1.3.0";
 const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-180.png"];
 
 self.addEventListener("install", (e) => {

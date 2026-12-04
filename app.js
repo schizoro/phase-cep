@@ -2,9 +2,19 @@
 // Veriler yalnız bu tarayıcının deposunda (localStorage). Tüm metin textContent ile yazılır (HTML enjeksiyonu yok).
 import * as webllm from "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm";
 
-const MODEL = "Qwen3.5-2B-q4f16_1-MLC";
-const MODEL_LABEL = "Qwen 3.5 2B";
-const APP_VERSION = "1.2.0";
+// iPhone'da Safari bir sekmeye sınırlı ekran belleği verir: 2B (≈ 2,2 GB) sekmeyi çökertti → telefonda varsayılan 0,8B.
+const MODELS = {
+  small: { id: "Qwen3.5-0.8B-q4f16_1-MLC", label: "Qwen 3.5 0,8B", size: "≈ 0,5 GB", ctx: 2048 },
+  large: { id: "Qwen3.5-2B-q4f16_1-MLC", label: "Qwen 3.5 2B", size: "≈ 1,3 GB", ctx: 2048 },
+};
+const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+const pref = (() => { try { return localStorage.getItem("phase-cep-model"); } catch (e) { return null; } })();
+const CHOICE = MODELS[pref] ? pref : (MOBILE ? "small" : "large");
+const MODEL = MODELS[CHOICE].id;
+const MODEL_LABEL = MODELS[CHOICE].label;
+const OK_KEY = "phase-cep-ok-" + MODEL;          // bu cihazda bu model en az bir kez SORUNSUZ açıldı
+const TRY_KEY = "phase-cep-try-" + MODEL;        // açılış sürüyor; sayfa çökerse işaret kalır
+const APP_VERSION = "1.3.0";
 const KEY = "phase-cep-v1";
 const MAX_MEM = 40;
 const MAX_KNOW = 150;           // öğrenilen Vikipedi özetleri (her biri ≤ 1 200 karakter)
@@ -135,22 +145,25 @@ async function gpuOk() {
 async function startEngine() {
   $("load-btn").disabled = true;
   status("model yükleniyor…");
+  try { localStorage.setItem(TRY_KEY, String(Date.now())); } catch (e) { /* önemsiz */ }
   try {
     const opts = { initProgressCallback: (r) => { $("progress").textContent = r.text; status(`yükleniyor %${Math.round((r.progress || 0) * 100)}`); } };
     for (let attempt = 1; ; attempt++) {         // ağ kesilirse: inen parçalar önbellekte kalır, kalanından sürer
-      try { engine = await webllm.CreateMLCEngine(MODEL, opts); break; }
+      try { engine = await webllm.CreateMLCEngine(MODEL, opts, { context_window_size: MODELS[CHOICE].ctx }); break; }
       catch (e) {
         if (attempt >= 4 || !/network|fetch|Cache/i.test(String(e && e.message))) throw e;
         $("progress").textContent = `Bağlantı kesildi; yeniden deniyorum (${attempt}/3)…`;
         await new Promise((r) => setTimeout(r, 3000 * attempt));
       }
     }
-    try { localStorage.setItem(KEY + "-ready", "1"); } catch (e) { /* önemsiz */ }
+    try { localStorage.setItem(OK_KEY, "1"); localStorage.removeItem(TRY_KEY); } catch (e) { /* önemsiz */ }
+    cleanupOther();
     $("setup").classList.add("hidden");
     status(`${MODEL_LABEL} · telefonda`, "ok");
     updateSend();
   } catch (e) {
     $("load-btn").disabled = false;
+    try { localStorage.removeItem(TRY_KEY); } catch (er) { /* önemsiz */ }
     status("model açılamadı", "err");
     $("setup").classList.remove("hidden");
     $("progress").textContent = "Olmadı: " + (e && e.message ? e.message : e) + " — Wi-Fi'de yeniden dene. Bellek yetmiyorsa diğer uygulamaları kapat.";
@@ -159,11 +172,15 @@ async function startEngine() {
 
 function systemPrompt() {
   const now = new Date().toLocaleString("tr-TR", { dateStyle: "full", timeStyle: "short" });
-  let s = "Sen PHASE Cep'sin: sahibinin kişisel asistanı PHASE'in telefonda çalışan sürümü. Türkçe, kısa ve doğru cevap ver. " +
+  let s = CHOICE === "small"
+    ? "Sen PHASE Cep adlı yardımcı bir asistansın. Kullanıcının sorusuna Türkçe, kısa ve doğrudan cevap ver. " +
+      "Bilmediğin bilgiyi uydurma, 'emin değilim' de. Bir işlem yaptığını söyleme. " +
+      `Cevapları hazır açık model ${MODEL_LABEL} yazıyor. Şu an: ${now}.`
+    : "Sen PHASE Cep'sin: sahibinin kişisel asistanı PHASE'in telefonda çalışan sürümü. Türkçe, kısa ve doğru cevap ver. " +
     "Bilmediğin ya da emin olmadığın bir bilgiyi uydurma; 'emin değilim' de (sistem o zaman senin için araştırır). " +
     "Dosyalara ve bilgisayara erişimin yok; bir işlem yaptığını asla söyleme. Sahip kendinden bahsederse bunu öğrendiğini " +
     "kısaca ve sıcak bir dille söyle; onun cümlelerini soru olarak geri sorma, kendini onunla karıştırma. Cevapları senin " +
-    `üzerinden hazır açık model Qwen 3.5 2B yazıyor; kimliğin sorulursa bunu dürüstçe söyle. Şu an: ${now}.`;
+    `üzerinden hazır açık model ${MODEL_LABEL} yazıyor; kimliğin sorulursa bunu dürüstçe söyle. Şu an: ${now}.`;
   if (S.memories.length) s += "\nSahibin hakkında bildiklerin (sahibin kendi söyledikleri, 'ben' = sahip):\n" + S.memories.map((m) => "- " + m.text).join("\n");
   return s;
 }
@@ -282,7 +299,7 @@ async function answer(c, question, research, pre = [], explicit = false, offline
       phase = "düşünüyor"; status("düşünüyor…");
       const stream = await engine.chat.completions.create({
         messages: [{ role: "system", content: sys }, ...hist],
-        stream: true, temperature: research ? 0.3 : 0.6, top_p: 0.9, max_tokens: 700, extra_body: { enable_thinking: false },
+        stream: true, temperature: research ? 0.3 : 0.6, top_p: 0.9, max_tokens: CHOICE === "small" ? 450 : 700, repetition_penalty: 1.1, frequency_penalty: 0.3, extra_body: { enable_thinking: false },
       });
       let out = "";
       for await (const ch of stream) {
@@ -378,6 +395,25 @@ function recall(q) {
 function scroll() { const b = $("messages"); b.scrollTop = b.scrollHeight; }
 function updateSend() { $("send").disabled = busy || !engine || !$("input").value.trim(); }
 
+function setupText(crashed) {
+  const m = MODELS[CHOICE];
+  $("setup-model").textContent = `${m.label} (${m.size}, bir kez iner)`;
+  if (crashed) {
+    try { localStorage.removeItem(TRY_KEY); } catch (e) { /* önemsiz */ }
+    $("progress").textContent = `Önceki açılışta ${m.label} telefonun belleğine sığmadı ve sayfa kapandı.` +
+      (CHOICE === "large" ? " Menüden küçük modele geç." : " Diğer uygulamaları kapatıp yeniden dene.");
+  }
+  $("model-choice").textContent = CHOICE === "small"
+    ? "Şu an: Qwen 3.5 0,8B (hızlı, telefona uygun). Büyük model (2B) daha iyi cevap verir ama iPhone'da belleğe sığmayabilir."
+    : "Şu an: Qwen 3.5 2B (daha iyi cevap, çok bellek ister). Telefonda kapanıyorsa küçük modele geç.";
+  $("model-switch").textContent = CHOICE === "small" ? "Büyük modeli (2B) dene" : "Küçük modele (0,8B) geç";
+}
+
+async function cleanupOther() {               // telefonda kullanılmayan modelin dosyaları yer kaplamasın
+  const other = MODELS[CHOICE === "small" ? "large" : "small"].id;
+  try { if (await webllm.hasModelInCache(other)) await webllm.deleteModelAllInfoInCache(other); } catch (e) { /* önemsiz */ }
+}
+
 // ---------------- dışa / içe aktarma ----------------
 function exportData() {
   const data = { app: "phase-cep", app_version: APP_VERSION, model: MODEL, exported: new Date().toISOString(), ...S };
@@ -428,6 +464,12 @@ $("forget-all").onclick = () => {
   S = blank(); save(); renderAll(); $("panel").classList.add("hidden");
 };
 $("load-btn").onclick = startEngine;
+$("model-switch").onclick = () => {
+  const next = CHOICE === "small" ? "large" : "small";
+  if (next === "large" && MOBILE && !confirm("2B modeli iPhone'da belleğe sığmayabilir; sayfa kapanırsa yeniden açınca otomatik olarak küçük modele dönebilirsin. Denensin mi?")) return;
+  try { localStorage.setItem("phase-cep-model", next); } catch (e) { /* önemsiz */ }
+  location.reload();
+};
 
 (async function init() {
   load(); renderAll();
@@ -437,6 +479,9 @@ $("load-btn").onclick = startEngine;
   if (why) { $("unsupported-why").textContent = why; $("unsupported").classList.remove("hidden"); status("desteklenmiyor", "err"); return; }
   let cached = false;
   try { cached = await webllm.hasModelInCache(MODEL); } catch (e) { cached = false; }
-  if (cached) startEngine();
+  let ok = false, crashed = false;
+  try { ok = localStorage.getItem(OK_KEY) === "1"; crashed = !!localStorage.getItem(TRY_KEY); } catch (e) { /* önemsiz */ }
+  setupText(crashed);
+  if (cached && ok && !crashed) startEngine();
   else { $("setup").classList.remove("hidden"); status("model indirilmedi"); }
 })();

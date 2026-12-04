@@ -24,8 +24,8 @@
 
 <section id="setup" class="card hidden">
   <h2>İlk kurulum</h2>
-  <p>PHASE Cep, Qwen 3.5 2B modelini <b>bu telefonda</b> çalıştırır. İlk açılışta model bir kez indirilir
-  (≈ 1,3 GB, Wi-Fi önerilir). Sonra internetsiz çalışır; sohbetlerin, hafızan ve puanların yalnız bu telefonda kalır.</p>
+  <p>PHASE Cep yapay zekâ modelini <b>bu telefonda</b> çalıştırır: <span id="setup-model"></span>. Wi-Fi önerilir.
+  Sonra internetsiz sohbet eder; sohbetlerin, hafızan ve puanların yalnız bu telefonda kalır.</p>
   <button id="load-btn" class="primary">Modeli indir ve başlat</button>
   <div id="progress" class="small muted"></div>
 </section>
@@ -47,6 +47,9 @@
   <h3>Hafıza</h3>
   <p class="small muted">PHASE Cep bunları her sohbette hatırlar. Eklemek için sohbette <code>hatırla: …</code> yaz.</p>
   <ul id="mem-list"></ul>
+  <h3>Model</h3>
+  <p id="model-choice" class="small muted"></p>
+  <button id="model-switch"></button>
   <h3>Sohbet</h3>
   <button id="new-chat">Yeni sohbet</button>
   <h3>Yedek ve PHASE'e aktarma</h3>
@@ -56,7 +59,7 @@
   <label class="btn">Geri yükle<input id="import" type="file" accept="application/json,.json" hidden></label>
   <div id="counts" class="small muted"></div>
   <h3>Hakkında</h3>
-  <p class="small muted">Cevapları PHASE'in kendi modeli değil, hazır açık ağırlıklı <b>Qwen 3.5 2B</b> (Apache-2.0) yazar;
+  <p class="small muted">Cevapları PHASE'in kendi modeli değil, hazır açık ağırlıklı <b>Qwen 3.5</b> (0,8B ya da 2B, Apache-2.0) yazar;
   WebLLM 0.2.89 (Apache-2.0) ile telefonun ekran kartında çalışır. Yanılabilir. Hiçbir sohbet bir sunucuya gönderilmez.</p>
   <button id="forget-all" class="danger">Bu telefondaki tüm PHASE Cep verisini sil</button>
 </aside>
