@@ -1,10 +1,11 @@
 // PHASE Cep çevrimdışı önbelleği: sayfa dosyaları + sabit sürümlü WebLLM kitaplığı. Model ağırlıklarını WebLLM
 // kendi önbelleğinde tutar (burada dokunulmaz). Sohbet verisi hiçbir yere gönderilmez.
-const CACHE = "phase-cep-1.0.1";
+const CACHE = "phase-cep-1.2.0";
 const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest", "icon.svg", "icon-180.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -27,7 +28,7 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   // sayfa dosyaları: önce ağ (güncelleme gelsin), çevrimdışıysa önbellek
-  e.respondWith(fetch(req).then((r) => {
+  e.respondWith(fetch(req, { cache: "no-cache" }).then((r) => {      // tarayıcı önbelleği eski sürüm vermesin
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return r;
   }).catch(() => caches.match(req).then((hit) => hit || caches.match("index.html"))));
